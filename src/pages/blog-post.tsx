@@ -30,6 +30,8 @@ interface SanityImageRef {
   alt?: string;
   alignment?: "full" | "left" | "right";
   caption?: string;
+  // sideText: filled in CMS when editor wants explicit text locked beside the image
+  sideText?: PortableTextBlock[];
 }
 
 interface SanityAuthor {
@@ -258,69 +260,131 @@ const ptComponents = {
   types: {
     // ── Alignment-aware image block ───────────────────────────────────────────
     // "full"  → full-width block (clears any previous float first)
-    // "left"  → ~40% wide, floated left  — subsequent text flows to the RIGHT
-    // "right" → ~40% wide, floated right — subsequent text flows to the LEFT
+    // "left"  → image 40% wide, positioned left
+    // "right" → image 40% wide, positioned right
     //
-    // NO clearfix follows a floated image — text is meant to wrap beside it.
-    // The next H2 heading and featureColumns have clear:both to end the float zone.
+    // If the editor filled in "Side Text" in the CMS, the image and text are
+    // rendered as a locked flex row (text stays exactly beside the image).
+    // If sideText is empty, the image floats and subsequent body paragraphs
+    // wrap around it naturally (original behaviour).
     image: ({
       value,
     }: {
-      value?: SanityImageRef & { caption?: string; alignment?: "full" | "left" | "right" };
+      value?: SanityImageRef;
     }) => {
       if (!value?.asset) return null;
 
-      const alignment = value.alignment ?? "full";
-      const imgUrl = urlFor(value).width(alignment === "full" ? 1200 : 720).auto("format").url();
+      const alignment  = value.alignment ?? "full";
+      const isFloat    = alignment === "left" || alignment === "right";
+      const hasSideText = isFloat && value.sideText && value.sideText.length > 0;
+      const imgUrl     = urlFor(value).width(hasSideText ? 900 : alignment === "full" ? 1200 : 720).auto("format").url();
 
-      const isFloat = alignment === "left" || alignment === "right";
+      // ── Caption element (shared) ────────────────────────────────────────────
+      const Caption = value.caption ? (
+        <figcaption
+          style={{
+            marginTop: 8,
+            fontFamily: "'Cormorant Garamond', Georgia, serif",
+            fontSize: "0.82rem",
+            letterSpacing: "0.06em",
+            color: "rgba(26,24,25,0.45)",
+            textAlign: "center",
+            fontStyle: "italic",
+            padding: "0 4px",
+          }}
+        >
+          {value.caption}
+        </figcaption>
+      ) : null;
 
+      // ── MODE A: side-by-side flex row (sideText filled in) ─────────────────
+      if (hasSideText) {
+        // Re-use ptComponents block styles but no recursive image rendering
+        const SideTextRenderer = () => (
+          <PortableText
+            value={value.sideText!}
+            components={{
+              block:    ptComponents.block,
+              marks:    ptComponents.marks,
+              list:     ptComponents.list,
+              listItem: ptComponents.listItem,
+            }}
+          />
+        );
+
+        const imgCol = (
+          <figure
+            style={{
+              flex: "0 0 40%",
+              margin: 0,
+              borderRadius: 8,
+              overflow: "hidden",
+            }}
+          >
+            <img
+              src={imgUrl}
+              alt={value.alt || value.caption || ""}
+              style={{ width: "100%", display: "block", objectFit: "cover" }}
+            />
+            {Caption}
+          </figure>
+        );
+
+        const textCol = (
+          <div style={{ flex: 1, minWidth: 0, alignSelf: "center" }}>
+            <SideTextRenderer />
+          </div>
+        );
+
+        return (
+          <div
+            style={{
+              display: "flex",
+              flexDirection: alignment === "left" ? "row" : "row-reverse",
+              gap: "2.2em",
+              clear: "both",
+              margin: "2.8em 0",
+              alignItems: "flex-start",
+            }}
+          >
+            {imgCol}
+            {textCol}
+          </div>
+        );
+      }
+
+      // ── MODE B: original float / full-width behaviour (no sideText) ────────
       const figureStyle: React.CSSProperties = isFloat
         ? {
-            // Float the image — NO clearfix follows, so text wraps naturally
-            float: alignment,
+            float: alignment as "left" | "right",
             width: "40%",
             margin:
               alignment === "left"
-                ? "0.25em 2.2em 1.6em 0"  // right + bottom gap when left-floated
-                : "0.25em 0 1.6em 2.2em", // left + bottom gap when right-floated
+                ? "0.25em 2.2em 1.6em 0"
+                : "0.25em 0 1.6em 2.2em",
             borderRadius: 8,
             overflow: "hidden",
           }
         : {
-            // Full-width: clear any preceding float first
             clear: "both",
             margin: "2.5em 0",
             borderRadius: 8,
             overflow: "hidden",
           };
 
-      const imgStyle: React.CSSProperties = {
-        width: "100%",
-        display: "block",
-        maxHeight: isFloat ? 360 : 560,
-        objectFit: "cover",
-      };
-
       return (
         <figure style={figureStyle}>
-          <img src={imgUrl} alt={value.alt ?? ""} style={imgStyle} />
-          {value.caption && (
-            <figcaption
-              style={{
-                marginTop: 8,
-                fontFamily: "'Cormorant Garamond', Georgia, serif",
-                fontSize: "0.82rem",
-                letterSpacing: "0.06em",
-                color: "rgba(26,24,25,0.45)",
-                textAlign: "center",
-                fontStyle: "italic",
-                padding: "0 4px",
-              }}
-            >
-              {value.caption}
-            </figcaption>
-          )}
+          <img
+            src={imgUrl}
+            alt={value.alt || value.caption || ""}
+            style={{
+              width: "100%",
+              display: "block",
+              maxHeight: isFloat ? 360 : 560,
+              objectFit: "cover",
+            }}
+          />
+          {Caption}
         </figure>
       );
     },
@@ -500,7 +564,7 @@ export default function BlogPost() {
         >
           <img
             src={heroUrl}
-            alt={post?.title ?? ""}
+            alt={post?.mainImage?.alt || post?.title || ""}
             style={{
               width: "100%",
               height: "100%",
