@@ -259,10 +259,9 @@ export function Testimonials() {
     lastXRef.current = e.clientX;
     lastTouchTimeRef.current = performance.now();
     velocityRef.current = 0;
-
-    if (trackRef.current) {
-      trackRef.current.setPointerCapture(e.pointerId);
-    }
+    // Pointer capture is deferred to onPointerMove (once a real drag starts).
+    // Capturing here would retarget the tap's click event to the track div,
+    // so the card <Link>'s onClick would never fire on touch devices.
   };
 
   const onPointerMove = (e: React.PointerEvent) => {
@@ -272,8 +271,11 @@ export function Testimonials() {
     const deltaX = clientX - lastXRef.current;
     lastXRef.current = clientX;
 
-    if (Math.abs(clientX - startXRef.current) > 5) {
+    if (!hasDraggedRef.current && Math.abs(clientX - startXRef.current) > 5) {
       hasDraggedRef.current = true;
+      if (trackRef.current && !trackRef.current.hasPointerCapture(e.pointerId)) {
+        trackRef.current.setPointerCapture(e.pointerId);
+      }
     }
 
     const now = performance.now();
@@ -562,13 +564,14 @@ export function Testimonials() {
                         return;
                       }
                       sessionStorage.setItem("returnToProducts", "true");
+                      // Fade out via CSS (<main> already has transition-opacity duration-300).
+                      // Don't rely on gsap.to's onComplete: on screens <= 1024px the
+                      // exported gsap is a no-op stub, so onComplete never fired and
+                      // navigation never happened on mobile.
                       const mainEl = document.querySelector("main");
                       if (mainEl) {
-                        gsap.to(mainEl, {
-                          opacity: 0,
-                          duration: 0.3,
-                          onComplete: () => navigate(`/product/${t.id}`),
-                        });
+                        mainEl.style.opacity = "0";
+                        window.setTimeout(() => navigate(`/product/${t.id}`), 300);
                       } else {
                         navigate(`/product/${t.id}`);
                       }
